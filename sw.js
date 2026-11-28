@@ -1,4 +1,4 @@
-const CACHE = 'hopeys-pos-cache-v21';
+const CACHE = 'hopeys-pos-cache-v22';
 
 self.addEventListener('install', event => {
   event.waitUntil(Promise.all([
