@@ -65,14 +65,48 @@ const peso=n=>'₱'+Number(n||0).toLocaleString('en-PH',{minimumFractionDigits:2
 const today=()=>new Date().toISOString().slice(0,10);
 const seed={users:[{id:1,name:'Administrator',username:'admin',password:'092519',role:'Admin',active:true}],products:[],customers:[],sales:[],gcash:[],cash:[],settings:{store:'Hopey\'s Mini Grocery',pointsPer100:1},session:null};
 let db;try{db=JSON.parse(localStorage.getItem(KEY))||structuredClone(seed)}catch(e){db=structuredClone(seed)}
-const save=()=>{localStorage.setItem(KEY,JSON.stringify(db));if(cloudUser&&!cloudApplying)queueCloudSave()};
-function cloudPayload(){const {users,session,...data}=db;return data}
+let productSyncTimer=null,productKnownIds=new Set(),productSyncReady=false,productRealtimeChannel=null;
+const save=()=>{localStorage.setItem(KEY,JSON.stringify(db));if(cloudUser&&!cloudApplying){queueCloudSave();queueProductSync()}};
+function cloudPayload(){const {users,session,products,...data}=db;return data}
+function productRow(p){const data={...p};delete data.photo;return {owner_id:cloudUser.id,product_id:String(p.id),product_data:data,photo_data:p.photo||null,updated_at:new Date().toISOString()}}
+function queueProductSync(){clearTimeout(productSyncTimer);productSyncTimer=setTimeout(syncProductsToCloud,500)}
+async function syncProductsToCloud(){
+ if(!cloudUser||!cloudClient||!productSyncReady)return;
+ try{
+  const rows=(db.products||[]).map(productRow);
+  if(rows.length){const {error}=await cloudClient.from('pos_products').upsert(rows,{onConflict:'owner_id,product_id'});if(error)throw error}
+  const ids=new Set((db.products||[]).map(p=>String(p.id)));
+  const removed=[...productKnownIds].filter(id=>!ids.has(id));
+  if(removed.length){const {error}=await cloudClient.from('pos_products').delete().eq('owner_id',cloudUser.id).in('product_id',removed);if(error)throw error}
+  productKnownIds=ids;
+  cloudStatus('Products and photos saved to shared database · '+new Date().toLocaleTimeString());
+ }catch(error){cloudStatus('Product database save failed: '+error.message)}
+}
+async function loadProductsFromDatabase(){
+ const {data,error}=await cloudClient.from('pos_products').select('product_id,product_data,photo_data').eq('owner_id',cloudUser.id);
+ if(error)throw error;
+ const rows=data||[];
+ db.products=rows.map(r=>({...r.product_data,id:r.product_data?.id??r.product_id,photo:r.photo_data||r.product_data?.photo||''}));
+ productKnownIds=new Set(db.products.map(p=>String(p.id)));
+ productSyncReady=true;
+ localStorage.setItem(KEY,JSON.stringify(db));
+ renderPage();
+ if(productRealtimeChannel)await cloudClient.removeChannel(productRealtimeChannel);
+ productRealtimeChannel=cloudClient.channel('pos-products-'+cloudUser.id)
+  .on('postgres_changes',{event:'*',schema:'public',table:'pos_products',filter:'owner_id=eq.'+cloudUser.id},async event=>{
+   if(!event.new?.owner_id&&!event.old?.product_id)return;
+   const row=event.new?.product_id?event.new:null;
+   if(event.eventType==='DELETE'){db.products=db.products.filter(p=>String(p.id)!==String(event.old.product_id));productKnownIds.delete(String(event.old.product_id))}
+   else if(row){const next={...row.product_data,id:row.product_data?.id??row.product_id,photo:row.photo_data||''};const i=db.products.findIndex(p=>String(p.id)===String(row.product_id));if(i<0)db.products.push(next);else db.products[i]=next;productKnownIds.add(String(row.product_id))}
+   cloudApplying=true;localStorage.setItem(KEY,JSON.stringify(db));cloudApplying=false;renderPage();
+  }).subscribe();
+}
 function hasCloudRecords(payload){return !!payload&&['products','customers','sales','gcash','cash'].some(k=>Array.isArray(payload[k])&&payload[k].length>0)}
 function hasLocalRecords(){return hasCloudRecords(cloudPayload())}
 function queueCloudSave(){clearTimeout(cloudTimer);cloudTimer=setTimeout(async()=>{if(!cloudUser||!cloudClient)return;try{const {data,error:readError}=await cloudClient.from('pos_cloud_state').select('payload,updated_at').eq('owner_id',cloudUser.id).maybeSingle();if(readError)throw readError;const local=cloudPayload();if(hasCloudRecords(data?.payload)&&!hasCloudRecords(local)){await applyCloudPayload(data.payload);cloudStatus('Protected cloud inventory · empty device data was not uploaded');return}const {error}=await cloudClient.from('pos_cloud_state').upsert({owner_id:cloudUser.id,payload:local,updated_at:new Date().toISOString()},{onConflict:'owner_id'});if(error)throw error;cloudStatus('Auto-synced · '+new Date().toLocaleTimeString())}catch(error){cloudStatus('Cloud save failed: '+error.message)}},700)}
 function cloudStatus(message){const n=document.querySelector('#cloudStatus');if(n)n.textContent=message}
-async function applyCloudPayload(payload){const localUsers=db.users,localSession=db.session;cloudApplying=true;db={...seed,...payload,users:localUsers,session:localSession};migrateLots();localStorage.setItem(KEY,JSON.stringify(db));cloudApplying=false;renderPage()}
-async function loadCloudState(user){cloudUser=user;clearTimeout(cloudTimer);const {data,error}=await cloudClient.from('pos_cloud_state').select('payload,updated_at').eq('owner_id',cloudUser.id).maybeSingle();if(error){cloudStatus('Could not load cloud data: '+error.message);return}const cloudData=data?.payload;if(hasCloudRecords(cloudData)){await applyCloudPayload(cloudData);cloudStatus('Connected · computer/cloud inventory loaded')}else if(hasLocalRecords()){queueCloudSave();cloudStatus('Connected · uploading this device’s existing records…')}else{cloudStatus('Connected · waiting for the first inventory; no empty data uploaded')}if(cloudChannel)await cloudClient.removeChannel(cloudChannel);cloudChannel=cloudClient.channel('pos-state-'+cloudUser.id).on('postgres_changes',{event:'*',schema:'public',table:'pos_cloud_state',filter:'owner_id=eq.'+cloudUser.id},async payload=>{const incoming=payload.new?.payload;if(!incoming)return;if(hasLocalRecords()&&!hasCloudRecords(incoming)){cloudStatus('Ignored empty sync to protect the current inventory');return}if(hasCloudRecords(incoming)){clearTimeout(cloudTimer);await applyCloudPayload(incoming);cloudStatus('Auto-updated from the other device')}}).subscribe();document.querySelector('#cloudAccount')?.classList.add('connected')}
+async function applyCloudPayload(payload){const localUsers=db.users,localSession=db.session,localProducts=db.products;cloudApplying=true;db={...seed,...payload,products:localProducts,users:localUsers,session:localSession};migrateLots();localStorage.setItem(KEY,JSON.stringify(db));cloudApplying=false;renderPage()}
+async function loadCloudState(user){cloudUser=user;clearTimeout(cloudTimer);productSyncReady=false;const {data,error}=await cloudClient.from('pos_cloud_state').select('payload,updated_at').eq('owner_id',cloudUser.id).maybeSingle();if(error){cloudStatus('Could not load cloud data: '+error.message);return}const cloudData=data?.payload;if(hasCloudRecords(cloudData)){await applyCloudPayload(cloudData);cloudStatus('Connected · shared records loaded')}else if(hasLocalRecords()){queueCloudSave();cloudStatus('Connected · loading shared database…')}else{cloudStatus('Connected · waiting for records')}try{await loadProductsFromDatabase();cloudStatus('Products loaded from shared database')}catch(productError){productSyncReady=false;cloudStatus('Product database load failed: '+productError.message);return}if(cloudChannel)await cloudClient.removeChannel(cloudChannel);cloudChannel=cloudClient.channel('pos-state-'+cloudUser.id).on('postgres_changes',{event:'*',schema:'public',table:'pos_cloud_state',filter:'owner_id=eq.'+cloudUser.id},async payload=>{const incoming=payload.new?.payload;if(!incoming)return;if(hasLocalRecords()&&!hasCloudRecords(incoming)){cloudStatus('Ignored empty sync to protect records');return}if(hasCloudRecords(incoming)){clearTimeout(cloudTimer);await applyCloudPayload(incoming);cloudStatus('Other shared records updated')}}).subscribe();document.querySelector('#cloudAccount')?.classList.add('connected')}
 async function connectCloud(email,password,create=false){if(!cloudClient)cloudClient=window.supabase.createClient(SB_URL,SB_KEY);cloudStatus('Connecting…');let result=create?await cloudClient.auth.signUp({email,password,options:{emailRedirectTo:window.location.origin}}):await cloudClient.auth.signInWithPassword({email,password});if(result.error){cloudStatus(result.error.message);return}if(!result.data.session){cloudStatus('Check your email to confirm the account, then sign in here.');return}await loadCloudState(result.data.user)}
 
 const priceFields=['price','half','dozen','pack','packQty','sackKg','sackPrice','smallMl','smallPrice','mediumMl','mediumPrice'];
