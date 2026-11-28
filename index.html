@@ -96,7 +96,7 @@ function receivePhoneBarcode(code){
  }else toast('Scanner is connected. Open Sales to scan products.');
 }
 function ensurePhoneChannel(statusEl){
- const token=getScannerToken();if(phoneChannel){return phoneChannel}
+ const token=getScannerToken();if(phoneChannel){if(statusEl&&statusEl.isConnected)statusEl.textContent='POS receiver is active. Phone can scan now.';return phoneChannel}
  const client=window.supabase.createClient(SB_URL,SB_KEY);
  phoneChannel=client.channel('hopeys-scanner:'+token).on('broadcast',{event:'barcode'},({payload})=>receivePhoneBarcode(payload?.code)).subscribe(s=>{if(statusEl&&statusEl.isConnected)statusEl.textContent=s==='SUBSCRIBED'?'POS connected. Phone scanner is ready.':'Connection: '+s});
  return phoneChannel;
