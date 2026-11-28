@@ -95,14 +95,19 @@ function receivePhoneBarcode(code){
   const input=el('#productBarcode');if(input){input.value=code;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();toast('Barcode received: '+code)}else toast('Open Add Product to receive a product barcode.');
  }else toast('Scanner is connected. Open Sales to scan products.');
 }
+function ensurePhoneChannel(statusEl){
+ const token=getScannerToken();if(phoneChannel){return phoneChannel}
+ const client=window.supabase.createClient(SB_URL,SB_KEY);
+ phoneChannel=client.channel('hopeys-scanner:'+token).on('broadcast',{event:'barcode'},({payload})=>receivePhoneBarcode(payload?.code)).subscribe(s=>{if(statusEl&&statusEl.isConnected)statusEl.textContent=s==='SUBSCRIBED'?'POS connected. Phone scanner is ready.':'Connection: '+s});
+ return phoneChannel;
+}
 function openPhonePairing(target){
  if(!window.supabase||!window.QRCode){toast('Scanner libraries are still loading. Try again in a moment.');return}
- const token=getScannerToken(),link=location.origin+location.pathname+'?scanner='+token;
+ const token=getScannerToken(),link='https://hopeys-pos.vercel.app/?scanner='+token;
  modal('Connect Smartphone Scanner',`<div class="notice">This is your permanent scanner link for this POS computer. Scan it once with your phone and keep the scanner page open. Every product scan appears automatically on the cashier screen.</div><div id="phoneQr" style="display:grid;place-items:center;padding:12px"></div><p style="text-align:center;overflow-wrap:anywhere;font-size:11px" id="phoneLink"></p><p id="pairStatus" class="notice">Waiting for your phone to connect…</p><button id="closePhonePair" class="secondary" style="width:100%">Close</button>`,back=>{
  new QRCode(back.querySelector('#phoneQr'),{text:link,width:220,height:220});
  back.querySelector('#phoneLink').textContent=link;
- const client=window.supabase.createClient(SB_URL,SB_KEY);
- if(!phoneChannel){phoneChannel=client.channel('hopeys-scanner:'+token).on('broadcast',{event:'barcode'},({payload})=>receivePhoneBarcode(payload?.code)).subscribe(s=>{if(back.querySelector('#pairStatus'))back.querySelector('#pairStatus').textContent=s==='SUBSCRIBED'?'POS connected. Phone scanner is ready.':'Connection: '+s})}
+ ensurePhoneChannel(back.querySelector('#pairStatus'));
  back.querySelector('#closePhonePair').onclick=()=>back.remove();
  });
 }
@@ -144,6 +149,6 @@ function backup(){let blob=new Blob([JSON.stringify({...db,session:null},null,2)
 function restore(){let file=el('#restorefile').files[0];if(!file){toast('Choose a backup file first');return}let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!x.products||!x.sales||!x.users)throw Error();if(!confirm('Restore will replace current local data. Continue?'))return;db={...seed,...x,session:db.session};save();shell();toast('Backup restored')}catch(e){toast('Invalid backup file')}};r.readAsText(file)}
 function exportSales(){let rows=[['Receipt','Date','Customer','Total','Cash','GCash','Credit'],...db.sales.map(s=>[s.receipt,s.date,s.customerName,s.total,s.cash,s.gcash,s.credit])],csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='hopeys-sales-'+today()+'.csv';a.click()}
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
-const phoneToken=new URLSearchParams(location.search).get('scanner');if(phoneToken){scannerPage(phoneToken)}else{shell()}
+const phoneToken=new URLSearchParams(location.search).get('scanner');if(phoneToken){scannerPage(phoneToken)}else{shell();if(localStorage.getItem('hopeys-phone-scanner-token'))ensurePhoneChannel()}
 })();
 </script></body></html>
