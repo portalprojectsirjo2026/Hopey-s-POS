@@ -86,7 +86,13 @@ async function loadProductsFromDatabase(){
  const {data,error}=await cloudClient.from('pos_products').select('product_id,product_data,photo_data').eq('owner_id',cloudUser.id);
  if(error)throw error;
  const rows=data||[];
- db.products=rows.map(r=>({...r.product_data,id:r.product_data?.id??r.product_id,photo:r.photo_data||r.product_data?.photo||''}));
+ // Never let an empty or unexpectedly inaccessible cloud result erase products already on this device.
+ if(rows.length===0&&(db.products||[]).length>0){
+  productSyncReady=false;
+  throw new Error('The shared product table returned no rows while this device still has products. Local inventory was preserved; syncing is paused for safety.');
+ }
+ const loadedProducts=rows.map(r=>({...r.product_data,id:r.product_data?.id??r.product_id,photo:r.photo_data||r.product_data?.photo||''}));
+ db.products=loadedProducts;
  productKnownIds=new Set(db.products.map(p=>String(p.id)));
  productSyncReady=true;
  localStorage.setItem(KEY,JSON.stringify(db));
