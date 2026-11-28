@@ -17,7 +17,7 @@
 const KEY='hopeys-pos-v1';
 const peso=n=>'₱'+Number(n||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
 const today=()=>new Date().toISOString().slice(0,10);
-const seed={users:[{id:1,name:'Administrator',username:'admin',password:'092519',role:'Admin',active:true}],products:[],customers:[],sales:[],gcash:[],cash:[],settings:{store:'Hopey\'s Store',pointsPer100:1},session:null};
+const seed={users:[{id:1,name:'Administrator',username:'admin',password:'092519',role:'Admin',active:true}],products:[],customers:[],sales:[],gcash:[],cash:[],settings:{store:'Hopey\'s Mini Grocery',pointsPer100:1},session:null};
 let db;try{db=JSON.parse(localStorage.getItem(KEY))||structuredClone(seed)}catch(e){db=structuredClone(seed)}
 const save=()=>localStorage.setItem(KEY,JSON.stringify(db));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
