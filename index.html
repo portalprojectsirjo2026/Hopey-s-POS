@@ -36,6 +36,11 @@
 .content[data-section] .pill{background:var(--section-tint);color:var(--section-deep)}
 .producttile{background:#fbfffd;border-color:#eaf3ee;box-shadow:0 3px 12px #173b2b06;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
 .producttile:hover{transform:translateY(-2px);border-color:#b9d9ca;box-shadow:0 8px 20px #2878d012;background:#f7fcff}
+/* Product tiles are light cards, not Sales-section blue action buttons */
+.content[data-section="Sales"] .productgrid .producttile{background:#ffffff!important;color:#243b32!important;border:1px solid #dcebe2!important;}
+.content[data-section="Sales"] .productgrid .producttile b,.content[data-section="Sales"] .productgrid .producttile strong{color:#243b32!important;}
+.content[data-section="Sales"] .productgrid .producttile small{color:#718078!important;}
+.content[data-section="Sales"] .productgrid .producttile:hover{background:#f4fbf6!important;border-color:#a9d4ba!important;}
 .statvalue{letter-spacing:-.035em}
 .nav button{border-left:3px solid transparent;border-radius:9px;padding:11px 12px;transition:background .15s ease,border-color .15s ease}
 .nav button:nth-child(1){--nav-accent:#45c58b}.nav button:nth-child(2){--nav-accent:#69aaf5}.nav button:nth-child(3){--nav-accent:#f2c75b}.nav button:nth-child(4){--nav-accent:#b99aef}.nav button:nth-child(5){--nav-accent:#55d0d0}.nav button:nth-child(6){--nav-accent:#f09a77}.nav button:nth-child(7){--nav-accent:#9aa8ff}.nav button:nth-child(8){--nav-accent:#72cbd0}.nav button:nth-child(9){--nav-accent:#b8c4d3}
